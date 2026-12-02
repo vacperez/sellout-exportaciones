@@ -281,6 +281,8 @@ const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim
 function deltaHtml(a,b){ if(!b)return '<span class="k-s2">sin base de comparación</span>'; const v=a/b-1; return `<span class="delta ${v>=0?'pos':'neg'}">${v>=0?'▲':'▼'} ${pct(v)}</span>`; }
 
 /* ---------- carga ---------- */
+const mIdx=n=>MESES.findIndex(m=>m.toUpperCase()===n);
+function mCerrado(){const c=mIdx(D.ultimo_mes_cerrado||D.ultimo_mes);return c<0?mIdx(D.ultimo_mes):c;}
 async function init(){
   try{
     const r=await fetch('data/sellout.json',{cache:'no-store'});
@@ -292,8 +294,8 @@ async function init(){
   R=D.registros.map(x=>({a:x[0],m:x[1],p:x[2],c:x[3],l:x[4],u:x[5],n:x[6]}));
   ANIOS=[...new Set(R.map(r=>r.a))].sort((a,b)=>a-b);
   F.anio=D.ultimo_anio; F.comp=D.ultimo_anio-1;
-  const um=MESES.findIndex(m=>m.toUpperCase()===D.ultimo_mes); F.m1=0; F.m2=um<0?11:um;
-  document.getElementById('m-hasta').textContent='Datos hasta '+MESES[F.m2].toLowerCase()+' '+D.ultimo_anio;
+  F.m1=0; F.m2=mCerrado();
+  document.getElementById('m-hasta').textContent='Datos hasta '+MESES[F.m2].toLowerCase()+' '+D.ultimo_anio+(mIdx(D.ultimo_mes)>F.m2?' · '+MESES[mIdx(D.ultimo_mes)].toLowerCase()+' en curso':'');
   document.getElementById('m-act').textContent=D.ultima_actualizacion;
   renderNotes(); buildFilters(); buildApp(); refresh();
 }
@@ -316,7 +318,7 @@ function buildFilters(){
   const fillM=()=>{m1.innerHTML=MS.map((m,i)=>opt(i,m,i===F.m1)).join('');m2.innerHTML=MS.map((m,i)=>opt(i,m,i===F.m2)).join('');};
   fillM();
   fa.onchange=()=>{F.anio=+fa.value; if(F.comp===F.anio||F.comp==null&&false)F.comp=F.anio-1; if(!ANIOS.includes(F.comp))F.comp=ANIOS.includes(F.anio-1)?F.anio-1:null;
-    F.m2=F.anio===D.ultimo_anio?MESES.findIndex(m=>m.toUpperCase()===D.ultimo_mes):11; if(F.m1>F.m2)F.m1=0; fillComp(); fillM(); refresh();};
+    F.m2=F.anio===D.ultimo_anio?mCerrado():11; if(F.m1>F.m2)F.m1=0; fillComp(); fillM(); refresh();};
   fc.onchange=()=>{F.comp=fc.value===''?null:+fc.value;refresh();};
   m1.onchange=()=>{F.m1=+m1.value;if(F.m1>F.m2){F.m2=F.m1;m2.value=F.m2;}refresh();};
   m2.onchange=()=>{F.m2=+m2.value;if(F.m2<F.m1){F.m1=F.m2;m1.value=F.m1;}refresh();};
@@ -330,7 +332,7 @@ function buildFilters(){
 }
 function resetFilters(){
   F.paises.clear();F.clientes.clear();F.lineas.clear();
-  F.anio=D.ultimo_anio;F.comp=D.ultimo_anio-1;F.m1=0;F.m2=MESES.findIndex(m=>m.toUpperCase()===D.ultimo_mes);
+  F.anio=D.ultimo_anio;F.comp=D.ultimo_anio-1;F.m1=0;F.m2=mCerrado();
   buildFilters();refresh();
 }
 function visibleClients(){ // clientes activos (no ocultos), filtrados por país
