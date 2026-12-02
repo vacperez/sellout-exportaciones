@@ -102,6 +102,7 @@ button,select,input{font:inherit;color:inherit;}
 .btn:hover{border-color:var(--brand);color:var(--brand);}
 .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;}
 .fspacer{flex:1;}
+.fbtns{display:flex;gap:8px;flex-wrap:wrap;}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-height:0;}
 .chip{display:inline-flex;align-items:center;gap:6px;background:var(--brand-soft);color:var(--brand);border-radius:999px;padding:3px 4px 3px 10px;font-size:12px;font-weight:600;}
 .chip button{border:0;background:transparent;color:inherit;cursor:pointer;width:20px;height:20px;border-radius:50%;line-height:1;}
@@ -175,6 +176,8 @@ tfoot td{font-weight:700;background:var(--surface-2);}
 .st.ok{background:var(--ok-bg);color:var(--ok-fg);}
 .st.pend{background:var(--pend-bg);color:var(--pend-fg);}
 .st.na{color:var(--na-fg);}
+.st.est{background:var(--note-bg);color:var(--note-fg);border:1px dashed var(--note-border);}
+.tag.est{background:var(--note-bg);color:var(--note-fg);border:1px dashed var(--note-border);}
 .comp tr.grp td{background:var(--surface-2);font-weight:700;color:var(--text-2);text-align:left;}
 .sum-row{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px;}
 .sum-row .kpi{flex:1;min-width:180px;}
@@ -212,6 +215,7 @@ tfoot td{font-weight:700;background:var(--surface-2);}
     <div class="top-meta">
       <span class="pill" id="m-hasta">Datos hasta —</span>
       <span>Actualizado <b id="m-act">—</b></span>
+      <button class="btn primary" id="f-dl" type="button" title="Descarga un Excel con todas las tablas, según los filtros aplicados">⬇ Descargar datos</button>
       <button class="icon-btn" id="theme-btn" type="button" title="Cambiar tema claro / oscuro" aria-label="Cambiar tema claro u oscuro">Tema claro / oscuro</button>
     </div>
   </div>
@@ -248,7 +252,7 @@ tfoot td{font-weight:700;background:var(--surface-2);}
    ============================================================ */
 const MESES=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const MS=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-let D=null, R=[], ANIOS=[], INFO={}, SIN='Sin desglose por línea';
+let D=null, R=[], ANIOS=[], INFO={}, SIN='Sin desglose por línea', EST=new Set();
 const F={anio:null,comp:null,m1:0,m2:11,paises:new Set(),clientes:new Set(),lineas:new Set(),met:'usd'};
 const CH={};               // instancias Chart.js
 let TAB='resumen';
@@ -283,6 +287,7 @@ async function init(){
     D=await r.json();
   }catch(e){document.getElementById('app').innerHTML='<div class="empty">No se pudieron cargar los datos (data/sellout.json).</div>';return;}
   SIN=D.sin_desglose||SIN; INFO=D.clientes_info||{};
+  EST=new Set((D.estimados||[]).map(e=>e[0]+'|'+e[1]+'|'+e[2]));
   const k=D.campos_registros;
   R=D.registros.map(x=>({a:x[0],m:x[1],p:x[2],c:x[3],l:x[4],u:x[5],n:x[6]}));
   ANIOS=[...new Set(R.map(r=>r.a))].sort((a,b)=>a-b);
@@ -317,6 +322,7 @@ function buildFilters(){
   m2.onchange=()=>{F.m2=+m2.value;if(F.m2<F.m1){F.m1=F.m2;m1.value=F.m1;}refresh();};
   document.querySelectorAll('#f-met button').forEach(b=>b.onclick=()=>{F.met=b.dataset.v;document.querySelectorAll('#f-met button').forEach(x=>x.classList.toggle('on',x===b));refresh();});
   document.getElementById('f-reset').onclick=resetFilters;
+  document.getElementById('f-dl').onclick=exportTodo;
   document.getElementById('theme-btn').onclick=toggleTheme;
   document.addEventListener('click',e=>{document.querySelectorAll('details.ms[open]').forEach(d=>{if(!d.contains(e.target))d.open=false;});});
   document.querySelectorAll('details.ms').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)document.querySelectorAll('details.ms[open]').forEach(o=>{if(o!==d)o.open=false;});}));
@@ -458,7 +464,7 @@ function buildApp(){
   <section class="page" id="pg-cumpl">
     <div class="sum-row" id="cumpl-sum"></div>
     <div class="card"><div class="card-h"><div><h3 id="t-cumpl">Reporte mensual por cliente</h3><p class="c-sub">Qué clientes ya enviaron su sell out cada mes, agrupado por asesora</p></div>
-      <div class="r legend"><span><span class="st ok">✓</span> Reportó</span><span><span class="st pend">Pendiente</span></span><span><span class="st na">—</span> Aún no era cliente</span></div></div>
+      <div class="r legend"><span><span class="st ok">✓</span> Reportó</span><span><span class="st est">Est.</span> Estimado con su promedio</span><span><span class="st pend">Pendiente</span></span><span><span class="st na">—</span> Aún no era cliente</span></div></div>
       <div class="tw" id="tb-cumpl"></div></div>
   </section>
 
@@ -510,7 +516,7 @@ function renderKPIs(){
     const nuevos=[...ca.keys()].filter(c=>!(cb.get(c)>0)&&ca.get(c)>0);
     if(sb&&nuevos.length)same=`<p class="k-s2">Mismos clientes: <b>${pct(sa/sb-1)}</b> (sin ${nuevos.join(', ')})</p>`;}
   const cl=coberturaLinea(A), cu=coberturaUnd(A), cmp=B?comparable(A,B):null;
-  const pend=pendientesUltimoMes(), tot=Object.keys(D.reporte||{}).length;
+  const pend=pendientesUltimoMes(), tot=Object.keys(D.reporte||{}).filter(c=>{const f=D.reporte[c];return f[f.length-1]!=='na';}).length;
   const lastLbl=MESES[MESES.findIndex(m=>m.toUpperCase()===D.ultimo_mes)].toLowerCase();
   const vs=B?` vs ${F.comp}`:'';
   const kp=document.getElementById('kpis'); kp.innerHTML=`
@@ -518,9 +524,10 @@ function renderKPIs(){
    <div class="kpi"><p class="k-l">Unidades</p><p class="k-v" title="${und(nA)} unidades reportadas en total">${undK(nA)}</p><p class="k-s">${cmp?deltaHtml(sum(cmp.A,r=>r.n),sum(cmp.B,r=>r.n))+' <span class="k-s2">'+vs+' comparable</span>':''}</p><p class="k-s2">${pctPlain(cu)} de la venta reporta unidades · <a href="#" class="go-und">ver detalle</a></p></div>
    <div class="kpi"><p class="k-l">Precio promedio por unidad</p><p class="k-v">${pA!=null?'$'+nf2.format(pA):'—'}</p><p class="k-s">${cmp&&precio(cmp.A)&&precio(cmp.B)?deltaHtml(precio(cmp.A),precio(cmp.B))+' <span class="k-s2">'+vs+' comparable</span>':''}</p><p class="k-s2">USD ÷ unidades</p></div>
    <div class="kpi"><p class="k-l">Desglose por línea</p><p class="k-v">${pctPlain(cl)}</p><p class="k-s2">de la venta del período viene separada por línea de producto</p></div>
-   <div class="kpi"><p class="k-l">Reporte de ${lastLbl} ${D.ultimo_anio}</p><p class="k-v">${tot-pend.length} de ${tot}</p><p class="k-s2">${pend.length?'Pendientes: '+pend.join(', '):'Todos los clientes reportaron'}</p></div>`;
+   <div class="kpi"><p class="k-l">Reporte de ${lastLbl} ${D.ultimo_anio}</p><p class="k-v">${tot-pend.length-estUlt().length} de ${tot}</p><p class="k-s2">${pend.length?'Pendientes: '+pend.join(', '):'Sin pendientes'}${estUlt().length?' · '+estUlt().join(', ')+' estimado con su promedio':''}</p></div>`;
   kp.querySelectorAll('.go-und').forEach(a=>a.onclick=e=>{e.preventDefault();goTab('unidades');});
 }
+function estUlt(){const rep=D.reporte||{};return Object.keys(rep).filter(c=>rep[c][rep[c].length-1]==='estimado');}
 function pendientesUltimoMes(){const rep=D.reporte||{};return Object.keys(rep).filter(c=>rep[c][rep[c].length-1]==='pendiente');}
 
 /* ---------- Chart.js base ---------- */
@@ -681,12 +688,13 @@ function renderCumpl(){
   const rep=D.reporte||{}; const um=MESES.findIndex(m=>m.toUpperCase()===D.ultimo_mes);
   document.getElementById('t-cumpl').textContent=`Reporte mensual por cliente · ${D.ultimo_anio}`;
   let cl=Object.keys(rep).filter(c=>!F.paises.size||F.paises.has(INFO[c]?.pais)).filter(c=>!F.clientes.size||F.clientes.has(c));
+  const clMes=cl.filter(c=>rep[c][rep[c].length-1]!=='na');
   const byAs={}; cl.forEach(c=>{const a=INFO[c]?.asesora||'Sin asignar';(byAs[a]=byAs[a]||[]).push(c);});
   const pend=pendientesUltimoMes().filter(c=>cl.includes(c));
   const pendAs={}; pend.forEach(c=>{const a=INFO[c]?.asesora||'Sin asignar';(pendAs[a]=pendAs[a]||[]).push(c);});
-  document.getElementById('cumpl-sum').innerHTML=`<div class="kpi hero"><p class="k-l">${MESES[um]} ${D.ultimo_anio}</p><p class="k-v">${cl.length-pend.length} de ${cl.length}</p><p class="k-s2">clientes ya reportaron</p></div>`+
-    Object.keys(byAs).sort().map(a=>`<div class="kpi"><p class="k-l">${esc(a)}</p><p class="k-v">${pendAs[a]?pendAs[a].length+' pendiente'+(pendAs[a].length>1?'s':''):'Al día'}</p><p class="k-s2">${pendAs[a]?esc(pendAs[a].join(', ')):'Todos sus clientes reportaron '+MESES[um].toLowerCase()}</p></div>`).join('');
-  const cell=s=>'<td>'+(s==='ok'?'<span class="st ok" title="Reportó">✓</span>':s==='pendiente'?'<span class="st pend">Pendiente</span>':'<span class="st na" title="Aún no era cliente">—</span>')+'</td>';
+  document.getElementById('cumpl-sum').innerHTML=`<div class="kpi hero"><p class="k-l">${MESES[um]} ${D.ultimo_anio}</p><p class="k-v">${clMes.length-pend.length-estUlt().filter(c=>cl.includes(c)).length} de ${clMes.length}</p><p class="k-s2">clientes ya reportaron${estUlt().filter(c=>cl.includes(c)).length?' · '+estUlt().filter(c=>cl.includes(c)).join(', ')+' estimado con su promedio':''}</p></div>`+
+    Object.keys(byAs).sort().map(a=>`<div class="kpi"><p class="k-l">${esc(a)}</p><p class="k-v">${pendAs[a]?pendAs[a].length+' pendiente'+(pendAs[a].length>1?'s':''):'Al día'}</p><p class="k-s2">${pendAs[a]?esc(pendAs[a].join(', ')):'Todos sus clientes reportaron '+MESES[um].toLowerCase()}${estUlt().filter(c=>byAs[a].includes(c)).length?' (estimado: '+estUlt().filter(c=>byAs[a].includes(c)).join(', ')+')':''}</p></div>`).join('');
+  const cell=s=>'<td>'+(s==='ok'?'<span class="st ok" title="Reportó">✓</span>':s==='estimado'?'<span class="st est" title="No reportó: estimado con su promedio">Est.</span>':s==='pendiente'?'<span class="st pend">Pendiente</span>':'<span class="st na" title="Aún no era cliente">—</span>')+'</td>';
   document.getElementById('tb-cumpl').innerHTML=`<table class="comp"><thead><tr><th>Cliente</th><th>País</th>${MS.slice(0,um+1).map(m=>`<th>${m}</th>`).join('')}</tr></thead><tbody>
    ${Object.keys(byAs).sort().map(a=>`<tr class="grp"><td colspan="${um+3}">${esc(a)}</td></tr>`+byAs[a].sort((x,y)=>x.localeCompare(y,'es')).map(c=>`<tr><td>${esc(c)}</td><td>${tc(INFO[c]?.pais||'')}</td>${rep[c].map(cell).join('')}</tr>`).join('')).join('')}
    </tbody></table>`;
@@ -708,14 +716,96 @@ function renderDetalle(){
   document.getElementById('s-det').textContent=`${rows.length} filas · ${F.comp!=null?F.anio+' y '+F.comp:F.anio}, ${perLbl()} · totales: ${usd(sum(rows,r=>r.u))} · ${und(sum(rows,r=>r.n))} unidades`;
   const th=(k,t,n)=>`<th class="s${n?' n':''}" data-k="${k}">${t}${det.sort===k?(det.dir>0?' ▲':' ▼'):''}</th>`;
   document.getElementById('tb-det').innerHTML=rows.length?`<table><thead><tr>${th('a','Año')}${th('m','Mes')}${th('p','País')}${th('c','Cliente')}${th('l','Línea')}${th('usd','USD',1)}${th('n','Unidades',1)}${th('pu','$/unidad',1)}</tr></thead><tbody>
-    ${slice.map(r=>`<tr><td>${r.a}</td><td>${MS[r.m]}</td><td>${tc(r.p)}</td><td>${esc(r.c)}${isHidden(r.c)?'<span class="tag off">INACTIVO</span>':''}</td><td>${r.l===SIN?'<span style="color:var(--text-3)">'+SIN+'</span>':tc(r.l)}</td><td class="n">${usd(r.u)}</td><td class="n">${r.n?und(r.n):'—'}</td><td class="n">${r.n>0&&r.u>0?'$'+nf2.format(r.u/r.n):'—'}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No hay datos con estos filtros.</div>';
+    ${slice.map(r=>`<tr><td>${r.a}</td><td>${MS[r.m]}</td><td>${tc(r.p)}</td><td>${esc(r.c)}${isHidden(r.c)?'<span class="tag off">INACTIVO</span>':''}</td><td>${r.l===SIN?'<span style="color:var(--text-3)">'+SIN+'</span>'+(EST.has(r.a+'|'+r.m+'|'+r.c)?'<span class="tag est">ESTIMADO</span>':''):tc(r.l)}</td><td class="n">${usd(r.u)}</td><td class="n">${r.n?und(r.n):'—'}</td><td class="n">${r.n>0&&r.u>0?'$'+nf2.format(r.u/r.n):'—'}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No hay datos con estos filtros.</div>';
   document.querySelectorAll('#tb-det th.s').forEach(h=>h.onclick=()=>{const k=h.dataset.k;det.dir=det.sort===k?-det.dir:(['usd','n','pu'].includes(k)?-1:1);det.sort=k;renderDetalle();});
   document.getElementById('det-pg').innerHTML=pages>1?`<button class="btn" type="button" ${det.page?'':'disabled'} id="pg-prev">‹ Anterior</button><span>Página ${det.page+1} de ${pages}</span><button class="btn" type="button" ${det.page<pages-1?'':'disabled'} id="pg-next">Siguiente ›</button>`:'';
   const p=document.getElementById('pg-prev'),n=document.getElementById('pg-next');
   if(p)p.onclick=()=>{det.page--;renderDetalle();}; if(n)n.onclick=()=>{det.page++;renderDetalle();};
 }
+/* ---------- Descarga completa (todas las tablas, con los filtros aplicados) ---------- */
+function exportTodo(){
+  if(typeof XLSX==='undefined'){alert('No se pudo cargar la librería de Excel. Revisa tu conexión e inténtalo de nuevo.');return;}
+  const A=rowsY(F.anio), B=F.comp!=null?rowsY(F.comp):[], hasB=F.comp!=null;
+  const vr=(a,b)=>b?a/b-1:null;
+  const wb=XLSX.utils.book_new();
+  const MON='"$"#,##0', MON2='"$"#,##0.00', PCT='0.0%', NUM='#,##0';
+  // agrega hoja: aoa = filas; fmts = {col: formato}; desde = fila donde empiezan los datos (0-index)
+  const hoja=(nombre,aoa,fmts={},anchos=[],desde=1)=>{
+    const ws=XLSX.utils.aoa_to_sheet(aoa);
+    const rg=XLSX.utils.decode_range(ws['!ref']);
+    for(let r=desde;r<=rg.e.r;r++)for(const [c,z] of Object.entries(fmts)){const ref=XLSX.utils.encode_cell({r,c:+c});if(ws[ref]&&typeof ws[ref].v==='number')ws[ref].z=z;}
+    ws['!cols']=anchos.map(w=>({wch:w}));
+    XLSX.utils.book_append_sheet(wb,ws,nombre);
+  };
+  const filtros=[['Año',F.anio],['Comparado con',hasB?F.comp:'Sin comparación'],['Meses',perLbl()],
+    ['Países',[...F.paises].map(tc).join(', ')||'Todos'],['Clientes',[...F.clientes].join(', ')||'Todos'],['Líneas',[...F.lineas].map(tc).join(', ')||'Todas'],
+    ['Datos hasta',MESES[MESES.findIndex(m=>m.toUpperCase()===D.ultimo_mes)].toLowerCase()+' '+D.ultimo_anio],['Descargado',new Date().toLocaleString('es-CO')]];
+  // 1. Resumen
+  const uA=sum(A,r=>r.u), uB=sum(B,r=>r.u), cmp=hasB?comparable(A,B):null;
+  let sa=0,sb=0; if(hasB){const ca=groupSum(A,'c',r=>r.u), cb=groupSum(B,'c',r=>r.u); ca.forEach((v,c)=>{if(cb.get(c)>0){sa+=v;sb+=cb.get(c);}});}
+  const res=[['SELL OUT EXPORTACIONES — RESUMEN'],[],['Filtros aplicados'],...filtros,[],['Indicador',String(F.anio),hasB?String(F.comp):'',hasB?'Variación':''],
+    ['Sell out (USD)',uA,hasB?uB:null,hasB?vr(uA,uB):null],
+    ['Sell out mismos clientes (USD)',hasB?sa:null,hasB?sb:null,hasB?vr(sa,sb):null],
+    ['Unidades totales reportadas',sum(A,r=>r.n),hasB?sum(B,r=>r.n):null,null],
+    ['Unidades · base comparable',cmp?sum(cmp.A,r=>r.n):null,cmp?sum(cmp.B,r=>r.n):null,cmp?vr(sum(cmp.A,r=>r.n),sum(cmp.B,r=>r.n)):null],
+    ['Precio por unidad · base comparable (USD)',cmp?precio(cmp.A):precio(A),cmp?precio(cmp.B):null,cmp&&precio(cmp.B)?vr(precio(cmp.A),precio(cmp.B)):null],
+    ['% de la venta con desglose por línea',coberturaLinea(A),hasB?coberturaLinea(B):null,null],
+    ['% de la venta que reporta unidades',coberturaUnd(A),hasB?coberturaUnd(B):null,null],
+    [],['Notas'],...(D.notas||[]).map(n=>[n]),
+    ['Sell out = venta que reportan los distribuidores a sus clientes finales; no es la facturación de Ideace.'],
+    ['Base comparable = solo los meses en que cada cliente reportó unidades en ambos años.'],
+    ['VIDUC y F. Jenny ya no son clientes: suman en los totales, pero no aparecen en las tablas por cliente.']];
+  const ws1=XLSX.utils.aoa_to_sheet(res);
+  const i0=3+filtros.length+2;
+  [[i0,1],[i0,2],[i0+1,1],[i0+1,2]].forEach(([r,c])=>{const x=ws1[XLSX.utils.encode_cell({r,c})];if(x&&typeof x.v==='number')x.z=MON;});
+  [[i0+2,1],[i0+2,2],[i0+3,1],[i0+3,2]].forEach(([r,c])=>{const x=ws1[XLSX.utils.encode_cell({r,c})];if(x&&typeof x.v==='number')x.z=NUM;});
+  [[i0+4,1],[i0+4,2]].forEach(([r,c])=>{const x=ws1[XLSX.utils.encode_cell({r,c})];if(x&&typeof x.v==='number')x.z=MON2;});
+  for(let r=i0;r<=i0+6;r++){const x=ws1[XLSX.utils.encode_cell({r,c:3})];if(x&&typeof x.v==='number')x.z=PCT;}
+  [[i0+5,1],[i0+5,2],[i0+6,1],[i0+6,2]].forEach(([r,c])=>{const x=ws1[XLSX.utils.encode_cell({r,c})];if(x&&typeof x.v==='number')x.z=PCT;});
+  ws1['!cols']=[{wch:44},{wch:16},{wch:16},{wch:12}];
+  XLSX.utils.book_append_sheet(wb,ws1,'Resumen');
+  // 2. Mensual
+  const gm=(rows,f)=>groupSum(rows,'m',f), mA=gm(A,r=>r.u), mB=gm(B,r=>r.u), nA=gm(A,r=>r.n), nB=gm(B,r=>r.n);
+  const mens=[['Mes',`USD ${F.anio}`,...(hasB?[`USD ${F.comp}`,'Variación']:[]),`Unidades ${F.anio}`,...(hasB?[`Unidades ${F.comp}`]:[])]];
+  for(let m=F.m1;m<=F.m2;m++)mens.push([MESES[m],mA.get(m)||0,...(hasB?[mB.get(m)||0,vr(mA.get(m)||0,mB.get(m)||0)]:[]),nA.get(m)||0,...(hasB?[nB.get(m)||0]:[])]);
+  mens.push(['Total',uA,...(hasB?[uB,vr(uA,uB)]:[]),sum(A,r=>r.n),...(hasB?[sum(B,r=>r.n)]:[])]);
+  hoja('Mensual',mens,hasB?{1:MON,2:MON,3:PCT,4:NUM,5:NUM}:{1:MON,2:NUM},[12,16,16,12,16,16]);
+  // 3. Por país
+  const pa=groupSum(A,'p',r=>r.u), pb=groupSum(B,'p',r=>r.u);
+  const ps=[...new Set([...pa.keys(),...pb.keys()])].sort((x,y)=>(pa.get(y)||0)-(pa.get(x)||0));
+  hoja('Por país',[['País',`USD ${F.anio}`,...(hasB?[`USD ${F.comp}`,'Variación']:[]),'Participación'],
+    ...ps.map(p=>[tc(p),pa.get(p)||0,...(hasB?[pb.get(p)||0,vr(pa.get(p)||0,pb.get(p)||0)]:[]),uA?(pa.get(p)||0)/uA:null]),
+    ['Total',uA,...(hasB?[uB,vr(uA,uB)]:[]),uA?1:null]],hasB?{1:MON,2:MON,3:PCT,4:PCT}:{1:MON,2:PCT},[16,16,16,12,14]);
+  // 4. Por cliente (activos)
+  const Av=A.filter(r=>!isHidden(r.c)), Bv=B.filter(r=>!isHidden(r.c));
+  const ca=groupSum(Av,'c',r=>r.u), cb=groupSum(Bv,'c',r=>r.u), una=groupSum(Av,'c',r=>r.n);
+  const tA=sum(Av,r=>r.u), tB=sum(Bv,r=>r.u);
+  const cs=[...new Set([...ca.keys(),...cb.keys()])].sort((x,y)=>(ca.get(y)||0)-(ca.get(x)||0));
+  hoja('Por cliente',[['Cliente','País','Asesora',`USD ${F.anio}`,...(hasB?[`USD ${F.comp}`,'Variación','Cambio USD']:[]),'Participación',`Unidades ${F.anio}`,'Nota'],
+    ...cs.map(c=>{const a=ca.get(c)||0,b=cb.get(c)||0;return [c,tc(INFO[c]?.pais||paisDe(c)),INFO[c]?.asesora||'',a,...(hasB?[b,vr(a,b),a-b]:[]),tA?a/tA:null,una.get(c)||0,hasB&&!b&&a?'Cliente nuevo':''];}),
+    ['Total clientes activos','','',tA,...(hasB?[tB,vr(tA,tB),tA-tB]:[]),tA?1:null,sum(Av,r=>r.n),'']],
+    hasB?{3:MON,4:MON,5:PCT,6:MON,7:PCT,8:NUM}:{3:MON,4:PCT,5:NUM},[22,13,10,16,16,11,14,13,14,16]);
+  // 5. Por línea
+  const Al=rowsY(F.anio,{ignoreLin:true}).filter(r=>!F.lineas.size||F.lineas.has(r.l)), Bl=hasB?rowsY(F.comp,{ignoreLin:true}).filter(r=>!F.lineas.size||F.lineas.has(r.l)):[];
+  const la=groupSum(Al.filter(r=>r.l!==SIN),'l',r=>r.u), lb=groupSum(Bl.filter(r=>r.l!==SIN),'l',r=>r.u), ln=groupSum(Al.filter(r=>r.l!==SIN),'l',r=>r.n);
+  const ls=[...new Set([...la.keys(),...lb.keys()])].sort((x,y)=>(la.get(y)||0)-(la.get(x)||0));
+  const lin=[['Línea',`USD ${F.anio}`,...(hasB?[`USD ${F.comp}`,'Variación']:[]),`Unidades ${F.anio}`,`USD por unidad ${F.anio}`],
+    ...ls.map(l=>[tc(l),la.get(l)||0,...(hasB?[lb.get(l)||0,vr(la.get(l)||0,lb.get(l)||0)]:[]),ln.get(l)||0,precio(Al.filter(r=>r.l===l))]),
+    [],[`Ojo: solo el ${pctPlain(coberturaLinea(rowsY(F.anio,{ignoreLin:true})))} de la venta de ${F.anio} viene separada por línea; el resto se reporta como total sin desglose.`]];
+  hoja('Por línea',lin,hasB?{1:MON,2:MON,3:PCT,4:NUM,5:MON2}:{1:MON,2:NUM,3:MON2},[22,16,16,12,16,18]);
+  // 6. Cumplimiento
+  const rep=D.reporte||{}, um=MESES.findIndex(m=>m.toUpperCase()===D.ultimo_mes);
+  const est={ok:'Reportó',estimado:'Estimado (promedio)',pendiente:'Pendiente',na:'Aún no era cliente'};
+  hoja('Cumplimiento',[['Asesora','Cliente','País',...MS.slice(0,um+1).map(m=>m+' '+D.ultimo_anio)],
+    ...Object.keys(rep).sort((x,y)=>(INFO[x]?.asesora||'').localeCompare(INFO[y]?.asesora||'')||x.localeCompare(y,'es')).map(c=>[INFO[c]?.asesora||'',c,tc(INFO[c]?.pais||''),...rep[c].map(e=>est[e]||e)])],{},[10,20,13,...MS.slice(0,um+1).map(()=>11)]);
+  // 7. Detalle
+  const det=detRows().map(r=>[r.a,MESES[r.m],tc(r.p),r.c,INFO[r.c]?.asesora||'',r.l===SIN?SIN:tc(r.l),r.u,r.n||null,r.n>0&&r.u>0?r.u/r.n:null,r.l===SIN&&EST.has(r.a+'|'+r.m+'|'+r.c)?'Sí (promedio)':'']);
+  hoja('Detalle',[['Año','Mes','País','Cliente','Asesora','Línea','Sell out USD','Unidades','USD por unidad','Estimado'],...det],{6:MON,7:NUM,8:MON2},[6,11,13,22,10,22,14,10,13,14]);
+  XLSX.writeFile(wb,`sell_out_exportaciones_${F.anio}${F.m1===0&&F.m2===11?'':'_'+MS[F.m1]+'-'+MS[F.m2]}.xlsx`);
+}
+
 function exportXlsx(){
-  const rows=detRows().map(r=>({'Año':r.a,'Mes':MESES[r.m],'País':tc(r.p),'Cliente':r.c,'Asesora':INFO[r.c]?.asesora||'','Línea':r.l===SIN?SIN:tc(r.l),'Sell out USD':r.u,'Unidades':r.n||null,'USD por unidad':r.n>0&&r.u>0?+(r.u/r.n).toFixed(2):null}));
+  const rows=detRows().map(r=>({'Año':r.a,'Mes':MESES[r.m],'País':tc(r.p),'Cliente':r.c,'Asesora':INFO[r.c]?.asesora||'','Línea':r.l===SIN?SIN:tc(r.l),'Estimado':r.l===SIN&&EST.has(r.a+'|'+r.m+'|'+r.c)?'Sí (promedio)':'','Sell out USD':r.u,'Unidades':r.n||null,'USD por unidad':r.n>0&&r.u>0?+(r.u/r.n).toFixed(2):null}));
   if(typeof XLSX==='undefined'){alert('No se pudo cargar la librería de Excel. Revisa tu conexión e inténtalo de nuevo.');return;}
   const ws=XLSX.utils.json_to_sheet(rows); ws['!cols']=[{wch:6},{wch:11},{wch:13},{wch:22},{wch:10},{wch:22},{wch:14},{wch:10},{wch:13}];
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Sell out');

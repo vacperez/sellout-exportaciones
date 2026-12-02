@@ -23,6 +23,9 @@ vercel.json         → configuración de Vercel
 - **Unidades (base comparable)**: no todos los clientes envían unidades todos los meses, así que las
   variaciones de unidades y de precio por unidad comparan solo los meses en que cada cliente reportó
   unidades en ambos años. La pestaña Unidades muestra quién reporta unidades (completo, parcial o no reporta).
+- **Descargar datos** (botón arriba a la derecha): baja un Excel con todas las tablas según los filtros
+  aplicados — Resumen (indicadores, filtros y notas), Mensual, Por país, Por cliente, Por línea,
+  Cumplimiento y Detalle.
 - **Análisis con IA** en cada pestaña (botón "Analizar con IA"), con las notas de datos como contexto.
 - Modo claro / oscuro y vista para celular.
 
